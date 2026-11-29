@@ -64,80 +64,93 @@ def main():
     # - split channels
     # - run segmentation on the channels corresponding to args.marker
     for index, sample in samples.iterrows():
-        print(f"Processing sample {index}/{len(samples)} ...")
+        print(f"Sample {index+1}/{len(samples)} Processing ...")
+
         print(f"sample: {sample}")
         image_path = Path(sample.path)
 
-        print(f"Loading '{image_path}' ...")
-
-        image_channels: list = []
+        print(f"-- Loading {image_path.name} ...")
+        split_channels: list[np.ndarray] = []
 
         match image_path.suffix:
             case ".czi":
                 with czifile.CziFile(image_path.name) as czi:
-                    image = czi.scenes[0]
-                    print("-- Dims:", image.dims, "Shape:", image.shape, "Dtype:", image.dtype)
-                    num_channels = image.sizes.get("C", 1)
+                    
+                    scene = czi.scenes[0]
+                    print(f"-- dims: {scene.dims}, shape: {scene.shape}, dtype: {scene.dtype}")
 
-                    for channel_i in range(num_channels):
+                    data = scene.asarray()
 
-                        channel_name = get_channel_name(channel_i)
-                        marker_name  = get_marker_name(sample, channel_name)
-                        channel_view = image(C=channel_i) if "C" in image.dims else image
+                    if "Z" in scene.sizes and scene.sizes["Z"] > 1:
+                        print(f"-- Found {scene.sizes['Z']} Z planes; max-projecting before channel split ...")
+                        data = data.max(axis=scene.axes.index("Z"))
 
-                        image_channels.append({
-                            "path": args.output_dir / f"{image_path.stem}{make_channel_suffix(channel_name, marker_name)}.tif",
-                            "data": np.squeeze(channel_view.asarray())
-                        })
+                    data = np.squeeze(data)
+
+                    if data.ndim == 3: # (C, Y, X)
+                        channel_count = data.shape[0]
+                        for channel_i in range(channel_count):
+                            print(f"-- Extracting channel {channel_i}/{channel_count} ...")
+                            split_channels.append(data[channel_i])
+                    elif data.ndim == 2: #  (Y, X) single channel
+                        split_channels.append(data)
+                    else:
+                        raise ValueError(f"Unexpected dims after squeeze: {data.shape}")
+
 
             case ".tif":
-                image = cv2.imread(image_path.name)
-                if image is None:
+                data: np.ndarray = cv2.imread(image_path.name)
+                if data is None:
                     raise FileNotFoundError("Could not load TIFF image.")
+
+                print(f"-- shape: {data.shape}, dtype: {data.dtype}")
+                if len(data.shape) == 3: # (C, Y, X)
+                    # TODO: handle single channel *.tif, possibly sqeezed (with 2 axis only)
+                    channel_count = data.shape[2]
+                    for channel_i in range(channel_count):
+                        print(f"-- Extracting channel {channel_i}/{channel_count} ...")
+                        channel_data = data[:, :, channel_i]
+                        split_channels.append(channel_data)
+                elif len(data.shape) == 2: # (Y, X) single channel
+                    split_channels.append(data)
+                else:
+                     raise ValueError(f"Unexpected shape: {data.shape}")
                 
-                num_channels = image.shape[2]
-
-                for channel_i in range(num_channels):
-
-                    channel_name = get_channel_name(channel_i)
-                    marker_name  = get_marker_name(sample, channel_name)
-
-                    image_channels.append({
-                        "path": args.output_dir / f"{image_path.stem}{make_channel_suffix(channel_name, marker_name)}.tif",
-                        "data": image[:, :, channel_i],
-                    })
             case _:
                 raise RuntimeError(f"ERROR: *.czi or *.tif is expected. File format not handled: '{image_path.suffix}'.")
 
 
         # Export images
-        for channel in image_channels:    
+        print("-- Processing channels...")
+        for channel_i, channel_data in enumerate(split_channels): 
 
-            channel_path: Path      = channel["path"]
-            channel_image: np.array = channel["data"]
-
+            # Write the channel as a *.tif
+            # with a name like: <image_stem>_<channel_name>[_<marker_name>].tif
+            channel_name = get_channel_name(channel_i)
+            marker_name  = get_marker_name(sample, channel_name)
+            channel_path = args.output_dir / f"{image_path.stem}{make_channel_suffix(channel_name, marker_name)}.tif",            
             channel_path.parent.mkdir(parents=True, exist_ok=True)
-            print(f"Writing '{channel_path}' (shape: {channel_image.shape}) ...")
-            tifffile.imwrite(channel_path, channel_image, compression='lzw')
+            print(f"Writing '{channel_path}' (shape: {channel_data.shape}) ...")
+            tifffile.imwrite(channel_path, channel_data, compression='lzw')
 
             if channel_path.stem.endswith(args.marker):
-                print(f"Running cellpose on sample {index}/{len(samples)} ...")
+                print(f"This channel matches with marker: '{args.marker}'")
 
                 # convert to float32
-                channel_image = bdc.img.to_float32(channel_image)
+                channel_data_f32 = bdc.img.to_float32(channel_data)
 
                 if (args.normalize):
                     print(f"Normalizing at percentiles: min={args.percentile_min}, max={args.percentile_max} ...")
-                    channel_image = bdc.img.normalize_at_percentile(channel_image, args.percentile_min, args.percentile_max)
+                    channel_data_f32 = bdc.img.normalize_at_percentile(channel_data_f32, args.percentile_min, args.percentile_max)
                     if (args.save_normalized):
                         normalized_path = output_dir / f"{channel_path.stem}_normalized.tif"
                         print(f"Writing {normalized_path} ...")
-                        cv2.imwrite(normalized_path, channel_image, [cv2.IMWRITE_TIFF_COMPRESSION, cv2.IMWRITE_TIFF_COMPRESSION_LZMA])
+                        cv2.imwrite(normalized_path, channel_data_f32, [cv2.IMWRITE_TIFF_COMPRESSION, cv2.IMWRITE_TIFF_COMPRESSION_LZW])
         
                 print("Running cellpose ...")
                 try:
                     mask, flows, styles = cellpose_model.eval(
-                        channel_image,
+                        channel_data_f32,
                         diameter=args.diameter,  # None = auto-estimate
                         flow_threshold=args.flow_threshold,
                         cellprob_threshold=args.cellprob_threshold,
@@ -161,20 +174,20 @@ def main():
                 mask_colorized_path = output_dir / f"{channel_path.stem}{cp_masks_suffix}_colorized.tif"
                 mask_colorized_path.parent.mkdir(parents=True, exist_ok=True)
                 print(f"Writing {mask_colorized_path} ...")
-                cv2.imwrite(mask_colorized_path, mask_colorized, [cv2.IMWRITE_TIFF_COMPRESSION, cv2.IMWRITE_TIFF_COMPRESSION_LZMA])
+                cv2.imwrite(mask_colorized_path, mask_colorized, [cv2.IMWRITE_TIFF_COMPRESSION, cv2.IMWRITE_TIFF_COMPRESSION_LZW])
         
                 # Save masks (using cellpose method)
                 # - precise method, it uses 16 or 32bits when needed, cellpose code switches from PNG to TGA when necessary.
                 # - default image viewers won't display well 16/32bits images, open with FiJi or other softwares.
                 io.save_masks(
-                    images=[channel_image], masks=[mask], flows=[flows],
+                    images=[channel_data_f32], masks=[mask], flows=[flows],
                     file_names=[channel_path.stem],
                     suffix=cp_masks_suffix,
                     savedir=str(output_dir),
                     tif=True, png=False, # we always want the same format
                     )
                 
-                print(f"Processing sample {index}/{len(samples)} DONE")
+        print(f"Sample {index+1}/{len(samples)} DONE")
 
     # Write result as CSV
     results_path = output_dir / "results.csv"
