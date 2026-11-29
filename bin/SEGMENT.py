@@ -45,7 +45,8 @@ def main():
     args = parser.parse_args()
 
     outdir = Path(args.outdir)
-    outdir.mkdir(parents=True, exist_ok=True)
+    if not outdir.exists():
+        raise ValueError(f"outdir folder does not exists! ({outdir})")
 
     # Load Spreadsheet
     samples = bdc.io.read_spreadsheet(path=args.sample_file)
