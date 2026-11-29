@@ -2,7 +2,7 @@ nextflow.enable.types = true
 
 
 process SEGMENT {
-    publishDir 'results/images', mode: 'copy', pattern: '*.tif'
+    publishDir "${params.outdir}/images", mode: 'copy', pattern: '*.tif'
     
     input:
     tuple(sample_file: Path, images: List<Path>)
@@ -55,6 +55,8 @@ params {
 
     // https://cellpose.readthedocs.io/en/latest/settings.html#cellprob-threshold
     cellprob_threshold: Float = 0.0
+
+    outdir: String = "results"
 }
 
 workflow {
@@ -81,7 +83,7 @@ workflow {
     ch_out.map { results -> results }
         .collectFile(
             name: 'results.csv',
-            storeDir: "results",
+            storeDir: params.outdir,
             keepHeader: true, // keep once
             skip: 1 // skip header for each file
         )
