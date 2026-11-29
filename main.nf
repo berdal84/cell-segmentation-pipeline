@@ -9,17 +9,17 @@ process SEGMENT {
 
     output:
     tuple(
-        results: file("results.csv"),
-        images_cp: files("*_cp_masks.tif"),
-        images_cp_colorized: files("*_cp_masks_colorized.tif"),
-        images_normalized: files("*_normalized.tif"),
+        results: file("out/results.csv"),
+        images_cp: files("out/*_cp_masks.tif"),
+        images_cp_colorized: files("out/*_cp_masks_colorized.tif"),
+        images_normalized: files("out/*_normalized.tif"),
     )
 
     script:
     """
     SEGMENT.py \
         --sample_file "${sample_file}" \
-        --output_dir './' \
+        --outdir 'out' \
         --normalize \
         --marker ${params.marker} \
         --flow_threshold ${params.flow_threshold} \

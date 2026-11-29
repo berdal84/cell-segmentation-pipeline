@@ -32,7 +32,7 @@ def main():
     # parse arguments
     parser = argparse.ArgumentParser(description="Segmentation Tool (uses cellpose to segmentize cell microscopy images)")
     parser.add_argument("--sample_file", type=Path, help="Path to a spreadsheet (CSV or XLSX), requires a column 'path' and at least 'C1', 'C2', 'C3', or 'C3'")
-    parser.add_argument("--output_dir", type=Path, help="Path to the desired output path")
+    parser.add_argument("--outdir", type=Path, help="Path to the desired output path")
     parser.add_argument("--marker", type=str, help="Name of the marker to use for segmentation, must be present in some of the cells of your C_ columns, (ex: DAPI)")
     parser.add_argument("--use_gpu", default=False,  action=argparse.BooleanOptionalAction)
     parser.add_argument('--normalize', action=argparse.BooleanOptionalAction, default=False, help="When true, the image is normalized globally (outside cellpose) using the two percentiles.")
@@ -44,7 +44,8 @@ def main():
     parser.add_argument('--diameter', type=float, default=None)
     args = parser.parse_args()
 
-    output_dir = Path(args.output_dir)
+    outdir = Path(args.outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
 
     # Load Spreadsheet
     samples = bdc.io.read_spreadsheet(path=args.sample_file)
@@ -90,7 +91,7 @@ def main():
                     if data.ndim == 3: # (C, Y, X)
                         channel_count = data.shape[0]
                         for channel_i in range(channel_count):
-                            print(f"-- Extracting channel {channel_i}/{channel_count} ...")
+                            print(f"-- Extracting channel {channel_i+1}/{channel_count} ...")
                             split_channels.append(data[channel_i])
                     elif data.ndim == 2: #  (Y, X) single channel
                         split_channels.append(data)
@@ -108,7 +109,7 @@ def main():
                     # TODO: handle single channel *.tif, possibly sqeezed (with 2 axis only)
                     channel_count = data.shape[2]
                     for channel_i in range(channel_count):
-                        print(f"-- Extracting channel {channel_i}/{channel_count} ...")
+                        print(f"-- Extracting channel {channel_i+1}/{channel_count} ...")
                         channel_data = data[:, :, channel_i]
                         split_channels.append(channel_data)
                 elif len(data.shape) == 2: # (Y, X) single channel
@@ -120,7 +121,6 @@ def main():
                 raise RuntimeError(f"ERROR: *.czi or *.tif is expected. File format not handled: '{image_path.suffix}'.")
 
 
-        # Export images
         print("-- Processing channels...")
         for channel_i, channel_data in enumerate(split_channels): 
 
@@ -128,8 +128,7 @@ def main():
             # with a name like: <image_stem>_<channel_name>[_<marker_name>].tif
             channel_name = get_channel_name(channel_i)
             marker_name  = get_marker_name(sample, channel_name)
-            channel_path = args.output_dir / f"{image_path.stem}{make_channel_suffix(channel_name, marker_name)}.tif",            
-            channel_path.parent.mkdir(parents=True, exist_ok=True)
+            channel_path = outdir / f"{image_path.stem}{make_channel_suffix(channel_name, marker_name)}.tif"          
             print(f"Writing '{channel_path}' (shape: {channel_data.shape}) ...")
             tifffile.imwrite(channel_path, channel_data, compression='lzw')
 
@@ -143,7 +142,7 @@ def main():
                     print(f"Normalizing at percentiles: min={args.percentile_min}, max={args.percentile_max} ...")
                     channel_data_f32 = bdc.img.normalize_at_percentile(channel_data_f32, args.percentile_min, args.percentile_max)
                     if (args.save_normalized):
-                        normalized_path = output_dir / f"{channel_path.stem}_normalized.tif"
+                        normalized_path = outdir / f"{channel_path.stem}_normalized.tif"
                         print(f"Writing {normalized_path} ...")
                         cv2.imwrite(normalized_path, channel_data_f32, [cv2.IMWRITE_TIFF_COMPRESSION, cv2.IMWRITE_TIFF_COMPRESSION_LZW])
         
@@ -171,8 +170,7 @@ def main():
                 
                 mask_colorized  = random_label_cmap_image(mask)
                 cp_masks_suffix = "_cp_masks"
-                mask_colorized_path = output_dir / f"{channel_path.stem}{cp_masks_suffix}_colorized.tif"
-                mask_colorized_path.parent.mkdir(parents=True, exist_ok=True)
+                mask_colorized_path = outdir / f"{channel_path.stem}{cp_masks_suffix}_colorized.tif"
                 print(f"Writing {mask_colorized_path} ...")
                 cv2.imwrite(mask_colorized_path, mask_colorized, [cv2.IMWRITE_TIFF_COMPRESSION, cv2.IMWRITE_TIFF_COMPRESSION_LZW])
         
@@ -183,15 +181,14 @@ def main():
                     images=[channel_data_f32], masks=[mask], flows=[flows],
                     file_names=[channel_path.stem],
                     suffix=cp_masks_suffix,
-                    savedir=str(output_dir),
+                    savedir=str(outdir),
                     tif=True, png=False, # we always want the same format
                     )
                 
         print(f"Sample {index+1}/{len(samples)} DONE")
 
     # Write result as CSV
-    results_path = output_dir / "results.csv"
-    results_path.parent.mkdir(exist_ok=True, parents=True)
+    results_path = outdir / "results.csv"
     print(f"Writting results in {results_path} ...")
     results.to_csv(results_path, index=None)
 
