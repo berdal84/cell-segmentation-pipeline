@@ -66,7 +66,13 @@ workflow {
             )
 
         // print each chunk
-        ch_chunks.view{ v -> "chunk: $v"}
+        ch_chunks
+            .collect()
+            .map { List<Path> paths ->
+                println "--- Chunks ---"
+                println "${paths.join('\n')}"
+                println "--- Chunks (end) ---"
+            }
 
         // combine each chunk with the related images (resolved relative to image_dir)
         def ch_in = ch_chunks.map { chunk ->
