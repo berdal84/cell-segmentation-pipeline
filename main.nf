@@ -2,13 +2,13 @@ nextflow.enable.types = true
 
 
 process SEGMENT {
-    publishDir 'results', mode: 'copy'
+    publishDir 'results', mode: 'copy', pattern: '.tif'
     
     input:
     tuple(sample_file: Path, images: List<Path>)
 
     output:
-    record(
+    tuple(
         results: file("results.csv"),
         images_cp: files("*_cp_masks.tif"),
         images_cp_colorized: files("*_cp_masks_colorized.tif"),
@@ -60,16 +60,15 @@ params {
 workflow {
 
     ch_chunks = channel.of(params.sample_file)
-        // Split CSV file by chunks of N rows
         .splitText(
-            by: params.sample_per_process_max,
+            by: params.sample_per_process_max, // Split CSV file by chunks of N rows
             keepHeader: true,
             file: true // will save each chunk to a file
         )
 
     ch_chunks.view{ v -> "chunk: $v"}
 
-    ch_chunks_with_images = ch_chunks.map { c ->
+    ch_in = ch_chunks.map { c ->
         def rows   = c.splitCsv(header: true)
         def images = rows.collect{ row ->
             params.image_dir.resolve(row.path)
@@ -77,8 +76,13 @@ workflow {
         tuple(c, images)
     }
 
-    // Pass the CSV and all the images to the process
-    segment_out = SEGMENT(ch_chunks_with_images)
-
-    segment_out.view()
+    ch_out = SEGMENT(ch_in)
+    
+    ch_out.map { results -> results }
+        .collectFile(
+            name: 'results.csv',
+            storeDir: "results",
+            keepHeader: true, // keep once
+            skip: 1 // skip header for each file
+        )
 }
