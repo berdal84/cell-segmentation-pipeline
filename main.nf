@@ -2,11 +2,10 @@ nextflow.enable.types = true
 
 
 process SEGMENT {
-    publishDir 'results/02_segment', mode: 'copy'
+    publishDir 'results', mode: 'copy'
     
     input:
-    sample_file: Path
-    images: Bag<Path>
+    tuple(sample_file: Path, images: List<Path>)
 
     output:
     record(
@@ -36,6 +35,9 @@ params {
     // CSV file, requires column 'path' and 'C1', 'C2', etc.
     sample_file: Path
 
+    // Number of samples to segment per process
+    sample_per_process_max: Integer = 10
+
     // The folder where you put your images in (their path in the spreadsheet must be relative to it)
     image_dir: Path
 
@@ -55,24 +57,28 @@ params {
     cellprob_threshold: Float = 0.0
 }
 
-record Sample{
-    skip: Boolean
-}
-
 workflow {
 
-    // Convert sample_file to a channel
-    ch_csv = channel.of(params.sample_file)
+    ch_chunks = channel.of(params.sample_file)
+        // Split CSV file by chunks of N rows
+        .splitText(
+            by: params.sample_per_process_max,
+            keepHeader: true,
+            file: true // will save each chunk to a file
+        )
 
-    // Collect each sample's path as absolute path
-    // (this will ensures fle exists too)
-    ch_images = ch_csv
-        .splitCsv( header: true )
-        .map{ row -> params.image_dir.resolve(row.path) }
-        .collect()
+    ch_chunks.view{ v -> "chunk: $v"}
+
+    ch_chunks_with_images = ch_chunks.map { c ->
+        def rows   = c.splitCsv(header: true)
+        def images = rows.collect{ row ->
+            params.image_dir.resolve(row.path)
+        }
+        tuple(c, images)
+    }
 
     // Pass the CSV and all the images to the process
-    segment_out = SEGMENT(ch_csv, ch_images)
+    segment_out = SEGMENT(ch_chunks_with_images)
 
     segment_out.view()
 }
