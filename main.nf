@@ -25,31 +25,26 @@ params {
 
     // https://cellpose.readthedocs.io/en/latest/settings.html#cellprob-threshold
     cellprob_threshold: Float = 0.0
-
-    outdir: String = "results"
 }
 
-
-
 process SEGMENT {
-    publishDir "${params.outdir}/images", mode: 'copy', pattern: '*.tif'
-    
     input:
-    tuple(sample_file: Path, images: List<Path>)
+    tuple(
+        sample_file: Path,
+        images: List<Path>
+    )
 
     output:
-    tuple(
-        results: file("out/results.csv"),
-        images_cp: files("out/*_cp_masks.tif"),
-        images_cp_colorized: files("out/*_cp_masks_colorized.tif"),
-        images_normalized: files("out/*_normalized.tif"),
+    record(
+        results: file("results.csv"),
+        images: files("*.tif")
     )
 
     script:
     """
     SEGMENT.py \
         --sample_file "${sample_file}" \
-        --outdir 'out' \
+        --outdir './' \
         --normalize \
         --marker ${params.marker} \
         --flow_threshold ${params.flow_threshold} \
@@ -61,31 +56,50 @@ process SEGMENT {
 }
 
 workflow {
+    main:
+        // Split the sample file by chunk of N rows
+        ch_chunks = channel.of(params.sample_file)
+            .splitText(
+                by: params.sample_per_process_max, // Split CSV file by chunks of N rows
+                keepHeader: true,
+                file: true // will save each chunk to a file
+            )
 
-    ch_chunks = channel.of(params.sample_file)
-        .splitText(
-            by: params.sample_per_process_max, // Split CSV file by chunks of N rows
-            keepHeader: true,
-            file: true // will save each chunk to a file
-        )
+        // print each chunk
+        ch_chunks.view{ v -> "chunk: $v"}
 
-    ch_chunks.view{ v -> "chunk: $v"}
-
-    ch_in = ch_chunks.map { c ->
-        def rows   = c.splitCsv(header: true)
-        def images = rows.collect{ row ->
-            params.image_dir.resolve(row.path)
+        // combine each chunk with the related images (resolved relative to image_dir)
+        ch_in = ch_chunks.map { c ->
+            def rows   = c.splitCsv(header: true)
+            def images = rows.collect{ row ->
+                params.image_dir.resolve(row.path)
+            }
+            tuple(c, images)
         }
-        tuple(c, images)
-    }
 
-    ch_out = SEGMENT(ch_in)
-    
-    ch_out.map { results -> results }
-        .collectFile(
-            name: 'results.csv',
-            storeDir: params.outdir,
-            keepHeader: true, // keep once
-            skip: 1 // skip header for each file
-        )
+        // run segmentation on each chunk
+        ch_out = SEGMENT(ch_in)
+        
+        // merge results in a single file
+        merged_results = ch_out
+            .map{ it ->it.results }
+            .collectFile(
+                name: 'results.csv',
+                keepHeader: true, // keep once
+                skip: 1 // skip header for each file
+            )
+
+    publish:
+        merged_results = merged_results
+        images         = ch_out.map{ it -> it.images }
+}
+
+output {
+    // relative to outputDir
+    merged_results {
+        path './results.csv'
+    }
+    images {
+        path './images'
+    }
 }
