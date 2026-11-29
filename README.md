@@ -10,7 +10,7 @@ This is a Nextflow pipeline for segmentation of cell microscopy images (*.czi or
 
 ## Data Preparation
 
-Requires an excel file listing the samples with the following columns: `path`, `C1`, `C2`, `C3`, `C4`.
+Requires a CSV file listing the samples with the following columns: `path`, `C1`, `C2`, `C3`, `C4`.
 - `path`: should contain the path to the image (relative to `image_dir`)
 - `C1`, `C2`, `C3`, `C4`: should contain the name of the marker (ex: `DAPI`) for that channel, or nothing.
 
@@ -22,29 +22,36 @@ Example:
 |folder2/imageA.czi|KI67|DAPI|
 
 Note: it's fine if cells are empty, default name will be the column (C1, C2, etc.)
+
+Once you're samples are listed in the CSV file, you can write the a `nextflow.config` file (to place in the directory in which you'll launch the pipeline).
+Here is an example:
+
+```
+params {
+    sample_file             = "inputs/samples.csv"
+    image_dir               = "inputs/images"
+    marker                  = "DAPI"
+    percentile_min          = 1.0
+    percentile_max          = 100.0
+    diameter                = 30.0
+    sample_per_process_max  = 10 // files are processed by chunk of N files.
+}
+```
+
 ## Run
 
-
 ```
-nextflow run berdal84/cell-segmentation-pipeline [-r <tag/branch>] \
-    --sample_file="path/to/your/samples.(xslx|csv)" \
-    --image_dir="path/to/your/images" \
-    --marker="DAPI"
+nextflow run berdal84/cell-segmentation-pipeline [-r <tag/branch>]
 ```
 
-Note: in case your samples header is not in the first row, you can specify it using `--sample_file_header_row=<header-row>`.
+> Note: **never** try to pass a params via a command line argument, it would be interpreted as String by Nextflow. Always use `nextflow.config` file.
 
 ## Results
 
 Pipeline will output its results in the `./results` folder, relative to the directory you launched it.
+This folder should contain a `results.csv` file, it's a copy of your samples with an additionnal column for the cell count.
+For diagnostic, some images are also exported in `./results/images`.
 
 # Notes:
 
 I do not plan to accept any contribution.
-
-Things I plan to do:
-
-- [x] Handle *.csv directly (would skip XLSX_to_CSV step)
-- [x] Handle *.tif directly (would skip CZI_to_TIF step)
-- [x] Generate a *.csv file to summarize the results.
-- [ ] SPLIT_CHANNELS should process N images, it is quite fast, so I should give a file list (ex: split-channels.csv).
