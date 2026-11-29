@@ -31,7 +31,7 @@ process SEGMENT {
     input:
     tuple(
         sample_file: Path,
-        images: List<Path>
+        images: Set<Path>
     )
 
     output:
@@ -58,7 +58,7 @@ process SEGMENT {
 workflow {
     main:
         // Split the sample file by chunk of N rows
-        ch_chunks = channel.of(params.sample_file)
+        def ch_chunks: Channel<Path> = channel.of(params.sample_file)
             .splitText(
                 by: params.sample_per_process_max, // Split CSV file by chunks of N rows
                 keepHeader: true,
@@ -69,37 +69,37 @@ workflow {
         ch_chunks.view{ v -> "chunk: $v"}
 
         // combine each chunk with the related images (resolved relative to image_dir)
-        ch_in = ch_chunks.map { c ->
-            def rows   = c.splitCsv(header: true)
-            def images = rows.collect{ row ->
-                params.image_dir.resolve(row.path)
-            }
-            tuple(c, images)
+        def ch_in = ch_chunks.map { chunk ->
+            def images: Set<Path> = chunk
+                .splitCsv(header: true)
+                .collect{ row ->
+                    params.image_dir.resolve(row.path)
+                }.toSet()
+            tuple(chunk, images)
         }
 
         // run segmentation on each chunk
-        ch_out = SEGMENT(ch_in)
+        def ch_out = SEGMENT(ch_in)
         
-        // merge results in a single file
-        merged_results = ch_out
+    publish:
+        results = ch_out // merge results in a single file
             .map{ it ->it.results }
             .collectFile(
                 name: 'results.csv',
                 keepHeader: true, // keep once
                 skip: 1 // skip header for each file
             )
-
-    publish:
-        merged_results = merged_results
-        images         = ch_out.map{ it -> it.images }
+        images = ch_out.map{ it -> it.images }
 }
 
 output {
     // relative to outputDir
-    merged_results {
+    results {
         path '.'
+        mode 'copy'
     }
     images {
         path './images'
+        mode 'copy'
     }
 }
