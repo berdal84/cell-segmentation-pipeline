@@ -2,7 +2,7 @@ nextflow.enable.types = true
 
 
 process SEGMENT {
-    publishDir 'results/images', mode: 'copy', pattern: '.tif'
+    publishDir 'results/images', mode: 'copy', pattern: '*.tif'
     
     input:
     tuple(sample_file: Path, images: List<Path>)
