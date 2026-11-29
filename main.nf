@@ -1,5 +1,35 @@
 nextflow.enable.types = true
 
+params {
+    
+    // CSV file, requires column 'path' and 'C1', 'C2', etc.
+    sample_file: Path
+
+    // Number of samples to segment per process
+    sample_per_process_max: Integer = 10
+
+    // The folder where you put your images in (their path in the spreadsheet must be relative to it)
+    image_dir: Path
+
+    // The marker to use for segmentation, must be a value present in C1, C2, C3 or C4 (ex: DAPI)
+    marker: String
+
+    percentile_min: Float = 0.0
+    percentile_max: Float = 100.0
+
+    // https://cellpose.readthedocs.io/en/latest/settings.html#diameter
+    diameter:       Float = 30.0
+
+    // https://cellpose.readthedocs.io/en/latest/settings.html#flow-threshold
+    flow_threshold: Float = 0.0
+
+    // https://cellpose.readthedocs.io/en/latest/settings.html#cellprob-threshold
+    cellprob_threshold: Float = 0.0
+
+    outdir: String = "results"
+}
+
+
 
 process SEGMENT {
     publishDir "${params.outdir}/images", mode: 'copy', pattern: '*.tif'
@@ -28,35 +58,6 @@ process SEGMENT {
         --percentile_min ${params.percentile_min} \
         --percentile_max ${params.percentile_max}
     """
-}
-
-params {
-    
-    // CSV file, requires column 'path' and 'C1', 'C2', etc.
-    sample_file: Path
-
-    // Number of samples to segment per process
-    sample_per_process_max: Integer = 10
-
-    // The folder where you put your images in (their path in the spreadsheet must be relative to it)
-    image_dir: Path
-
-    // The marker to use for segmentation, must be a value present in C1, C2, C3 or C4 (ex: DAPI)
-    marker: String
-
-    percentile_min: Float = 0.0
-    percentile_max: Float = 100.0
-
-    // https://cellpose.readthedocs.io/en/latest/settings.html#diameter
-    diameter:       Float = 30.0
-
-    // https://cellpose.readthedocs.io/en/latest/settings.html#flow-threshold
-    flow_threshold: Float = 0.0
-
-    // https://cellpose.readthedocs.io/en/latest/settings.html#cellprob-threshold
-    cellprob_threshold: Float = 0.0
-
-    outdir: String = "results"
 }
 
 workflow {
