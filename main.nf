@@ -97,7 +97,7 @@ workflow {
 output {
     // relative to outputDir
     merged_results {
-        path './results.csv'
+        path '.'
     }
     images {
         path './images'
