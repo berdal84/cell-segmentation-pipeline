@@ -12,19 +12,18 @@ import tifffile
 def get_channel_name(channel_i):
         return f"C{channel_i + 1}"
 
-def get_marker_name(row, field: str) -> str|None:
-
-    if not (field in row):
+def get_marker_name(row: pd.Series, field: str) -> str | None:
+    if field not in row.index:
         return None
-    
+
     marker_name = row[field]
-    if not marker_name:
+    if pd.isna(marker_name) or marker_name == "":
         return None
-    
-    return marker_name
 
-def make_channel_suffix(channel: str, marker: str|None) -> str:
-    if marker is None:
+    return str(marker_name)
+
+def make_channel_suffix(channel: str, marker: str | None) -> str:
+    if marker is None or marker == "":
         return f"_{channel}"
     return f"_{channel}_{marker}"
             
@@ -159,7 +158,7 @@ def main():
                 
                 mask_colorized  = random_label_cmap_image(mask)
                 cp_masks_suffix = "_cp_masks"
-                mask_colorized_path = output_dir / f"{image_path.stem}{cp_masks_suffix}_colorized.tif"
+                mask_colorized_path = output_dir / f"{channel_path.stem}{cp_masks_suffix}_colorized.tif"
                 mask_colorized_path.parent.mkdir(parents=True, exist_ok=True)
                 print(f"Writing {mask_colorized_path} ...")
                 cv2.imwrite(mask_colorized_path, mask_colorized, [cv2.IMWRITE_TIFF_COMPRESSION, cv2.IMWRITE_TIFF_COMPRESSION_LZMA])
@@ -169,7 +168,7 @@ def main():
                 # - default image viewers won't display well 16/32bits images, open with FiJi or other softwares.
                 io.save_masks(
                     images=[channel_image], masks=[mask], flows=[flows],
-                    file_names=[image_path.stem],
+                    file_names=[channel_path.stem],
                     suffix=cp_masks_suffix,
                     savedir=str(output_dir),
                     tif=True, png=False, # we always want the same format
