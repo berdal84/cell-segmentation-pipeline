@@ -191,8 +191,11 @@ def main():
                     tif=True, png=False, # we always want the same format
                     )
 
-        print("Exporting a composite RGB image from the markers...")    
-        composite = cv2.merge(markers_data)
+        print("Exporting a composite RGB image (named markers only)")    
+        h, w = markers_data[0].shape
+        composite = np.zeros((h, w, 3), dtype=np.float32)
+        for i, data in enumerate(markers_data):
+            composite[...,i] = data
         composite_path = outdir / f"{image_path.stem}_RGB.tif"
         print(f"Writing {composite_path} ...")
         cv2.imwrite(composite_path, (composite * 255).astype(np.uint8), [cv2.IMWRITE_TIFF_COMPRESSION, cv2.IMWRITE_TIFF_COMPRESSION_LZW])
