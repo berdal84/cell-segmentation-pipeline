@@ -106,7 +106,7 @@ def main():
                     raise FileNotFoundError("Could not load TIFF image.")
 
                 print(f"-- shape: {data.shape}, dtype: {data.dtype}")
-                if len(data.shape) == 3: # (C, Y, X)
+                if len(data.shape) == 3: # (Y, X, C)
                     # TODO: handle single channel *.tif, possibly sqeezed (with 2 axis only)
                     channel_count = data.shape[2]
                     for channel_i in range(channel_count):
@@ -123,34 +123,39 @@ def main():
 
 
         print("-- Processing channels...")
+        markers_data: list[np.ndarray] = []
         for channel_i, channel_data in enumerate(split_channels): 
 
+            channel_data = bdc.img.to_float32(channel_data)
+        
             # Write the channel as a *.tif
             # with a name like: <image_stem>_<channel_name>[_<marker_name>].tif
-            channel_name = get_channel_name(channel_i)
+            channel_name = get_channel_name(channel_i)            
             marker_name  = get_marker_name(sample, channel_name)
             channel_path = outdir / f"{image_path.stem}{make_channel_suffix(channel_name, marker_name)}.tif"          
+
+            if marker_name is None:
+                print(f"This channel has no marker name: {channel_name}, skipping.")
+                continue
+
+            if (args.normalize):
+                print(f"Normalizing at percentiles: min={args.percentile_min}, max={args.percentile_max} ...")
+                channel_data = bdc.img.normalize_at_percentile(channel_data, args.percentile_min, args.percentile_max)
+
             print(f"Writing '{channel_path}' (shape: {channel_data.shape}) ...")
-            tifffile.imwrite(channel_path, channel_data, compression='lzw')
+            cv2.imwrite(channel_path, (channel_data * 255).astype(np.uint8), [cv2.IMWRITE_TIFF_COMPRESSION, cv2.IMWRITE_TIFF_COMPRESSION_LZW])
+
+            if len(markers_data) == 3:
+                print(f"Unable to append channel {channel_name} (marker_name: {marker_name}), cannot merge more than 3 channels!")
+            else:
+                markers_data.append(channel_data)
 
             if channel_path.stem.endswith(args.marker):
                 print(f"This channel matches with marker: '{args.marker}'")
-
-                # convert to float32
-                channel_data_f32 = bdc.img.to_float32(channel_data)
-
-                if (args.normalize):
-                    print(f"Normalizing at percentiles: min={args.percentile_min}, max={args.percentile_max} ...")
-                    channel_data_f32 = bdc.img.normalize_at_percentile(channel_data_f32, args.percentile_min, args.percentile_max)
-                    if (args.save_normalized):
-                        normalized_path = outdir / f"{channel_path.stem}_normalized.tif"
-                        print(f"Writing {normalized_path} ...")
-                        cv2.imwrite(normalized_path, channel_data_f32, [cv2.IMWRITE_TIFF_COMPRESSION, cv2.IMWRITE_TIFF_COMPRESSION_LZW])
-        
                 print("Running cellpose ...")
                 try:
                     mask, flows, styles = cellpose_model.eval(
-                        channel_data_f32,
+                        channel_data,
                         diameter=args.diameter,  # None = auto-estimate
                         flow_threshold=args.flow_threshold,
                         cellprob_threshold=args.cellprob_threshold,
@@ -179,13 +184,19 @@ def main():
                 # - precise method, it uses 16 or 32bits when needed, cellpose code switches from PNG to TGA when necessary.
                 # - default image viewers won't display well 16/32bits images, open with FiJi or other softwares.
                 io.save_masks(
-                    images=[channel_data_f32], masks=[mask], flows=[flows],
+                    images=[channel_data], masks=[mask], flows=[flows],
                     file_names=[channel_path.stem],
                     suffix=cp_masks_suffix,
                     savedir=str(outdir),
                     tif=True, png=False, # we always want the same format
                     )
-                
+
+        print("Exporting a composite RGB image from the markers...")    
+        composite = cv2.merge(markers_data)
+        composite_path = outdir / f"{image_path.stem}_RGB.tif"
+        print(f"Writing {composite_path} ...")
+        cv2.imwrite(composite_path, (composite * 255).astype(np.uint8), [cv2.IMWRITE_TIFF_COMPRESSION, cv2.IMWRITE_TIFF_COMPRESSION_LZW])
+        
         print(f"Sample {index+1}/{len(samples)} DONE")
 
     # Write result as CSV
